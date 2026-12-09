@@ -4,6 +4,12 @@ All notable changes to `whisper_cpp` will be documented in this file. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- CI uses OTP 29.2 (was 29.1.3), which fixes GHSA-c27v-55x7-wfvf in
+  `public_key` and six other OTP advisories.
+
 ## [0.5.1] - 2026-11-12
 
 ### Changed
