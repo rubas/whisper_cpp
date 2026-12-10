@@ -13,7 +13,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: release-${{ github.event_name }}-${{ github.ref_name || inputs.tag }}
+  group: release-${{ github.event_name }}-${{ github.ref_name }}
   cancel-in-progress: false
   # Keep every pending run. A newer push would otherwise cancel the pending run of a checksum merge,
   # and only that run publishes.
