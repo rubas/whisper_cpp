@@ -15,6 +15,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   prints no progress. Use `:progress_pid`.
 - The vendor branch holds the sources of whisper.cpp 1.9.6 with our fixes on
   top, not a submodule.
+- `rustler` may be 0.37 or newer (was `~> 0.38.0`), so `whisper_cpp` installs
+  next to a package that needs 0.37. Only a source build uses it.
 
 ### Fixed
 - A model that does not fit in GPU memory or RAM returns `:load_error`, and
