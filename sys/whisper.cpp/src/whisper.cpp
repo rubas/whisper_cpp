@@ -8879,7 +8879,7 @@ static void whisper_exp_compute_token_level_timestamps(
                 t_last   = t0;
                 tid_last = whisper_token_beg(&ctx);
             } else {
-                tokens[j    ].t0 = t_last;
+                tokens[j    ].t0 = t0;
             }
         }
 
