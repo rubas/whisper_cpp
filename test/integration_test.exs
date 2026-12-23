@@ -112,12 +112,12 @@ defmodule WhisperCpp.IntegrationTest do
       Enum.flat_map(segs, & &1.words)
     end
 
-    clip = words.(pcm)
+    [first | _] = words.(pcm)
 
     # The clip lasts 11 s, so it starts at 30 s and at 19 s.
     for {lead, seconds} <- [{silence(30), 30}, {pcm <> silence(8), 19}] do
-      late = words.(lead <> pcm)
-      assert_in_delta Enum.at(late, -length(clip)).start, seconds + hd(clip).start, 0.1
+      again = (lead <> pcm) |> words.() |> Enum.reverse() |> Enum.find(&(&1.text == first.text))
+      assert_in_delta again.start, seconds + first.start, 0.1
     end
   end
 
