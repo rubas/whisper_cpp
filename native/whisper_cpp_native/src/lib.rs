@@ -17,6 +17,8 @@ use rustler::types::binary::Binary;
 use rustler::{Encoder, Env, LocalPid, NifMap, ResourceArc, Term};
 use whisper_rs::{WhisperContext, WhisperContextParameters};
 
+#[cfg(all(test, target_os = "linux"))]
+mod enif_stubs;
 mod errors;
 mod native_log;
 mod transcribe;
