@@ -22,9 +22,10 @@ users never build Rust.
   `WhisperCpp.Error` maps it to a reason atom. An unknown type becomes `:native_error`, so a new type needs both sides.
 - Credo enables `Readability.Specs`, so a public function without a `@spec` fails. `Readability.ModuleDoc` is off, but
   every public module still gets a `@moduledoc`; no check catches a missing one.
-- `whisper-rs` and `whisper-rs-sys` come from a `[patch.crates-io]` pin to the `vendor/whisper-rs-0.16.0-patched`
-  branch of this repo. It adds the callback and CString-leak fixes and moves whisper.cpp to v1.9.5. On a `whisper-rs`
-  version bump, check the patch again (issue #26).
+- We maintain our own `whisper-rs` and `whisper-rs-sys` on the `vendor/whisper-rs-0.16.0-patched` branch of this repo,
+  and a `[patch.crates-io]` pin brings them in. It has our callback and CString-leak fixes and whisper.cpp v1.9.6. For a
+  new whisper.cpp, move the submodule there, build `whisper-rs-sys`, copy its generated `bindings.rs` to `sys/src/`, and
+  move the pin. Upstream has no commit since 2026-03, so wait for nothing there.
 - `WHISPER_CPP_FEATURES` picks the cargo feature, and `WHISPER_CPP_BUILD=1` forces a source build. A change to either,
   or to `WHISPER_CPP_VARIANT`, recompiles the NIF wrapper. The `build:*` tasks set them only for their own run, so a
   later `task test` uses the precompiled NIF again. Test a backend with the same variables, for example

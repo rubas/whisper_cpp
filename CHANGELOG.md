@@ -7,6 +7,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## [Unreleased]
 
 ### Changed
+- Vendored whisper.cpp 1.9.5 -> 1.9.6, with ggml 1.0.0. We now maintain
+  whisper-rs ourselves on the vendor branch of this repo.
 - CI uses OTP 29.2 (was 29.1.3), which fixes GHSA-c27v-55x7-wfvf in
   `public_key` and six other OTP advisories.
 
