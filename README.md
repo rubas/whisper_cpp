@@ -77,7 +77,12 @@ WHISPER_CPP_BUILD=1 WHISPER_CPP_FEATURES=cuda mix deps.compile whisper_cpp
 ```
 
 A source build needs Rust 1.98 or newer, `cmake`, a C++17 compiler, and the SDK of the backend (CUDA toolkit, ROCm,
-Vulkan SDK, ...).
+Vulkan SDK, ...). It also needs `rustler` in the deps of your own project. It is an optional dependency of `whisper_cpp`,
+so Mix does not fetch it for you:
+
+```elixir
+{:rustler, ">= 0.37.0"}
+```
 
 A `coreml` build uses the Core ML encoder whenever the model's `-encoder.mlmodelc` exists, and you cannot turn it off
 per model. It returns `:invalid_request` for `device: :cpu` and `use_gpu: false`. For CPU-only inference, build without
