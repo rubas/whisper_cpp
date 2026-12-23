@@ -6,6 +6,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-23
+
 ### Changed
 - The NIF uses rustler 0.39, which catches a panic in a resource callback,
   so it can no longer crash the BEAM.
