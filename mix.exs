@@ -1,7 +1,7 @@
 defmodule WhisperCpp.MixProject do
   use Mix.Project
 
-  @version "0.5.2"
+  @version "0.6.0"
   @source_url "https://github.com/rubas/whisper_cpp"
 
   @spec project() :: keyword()
