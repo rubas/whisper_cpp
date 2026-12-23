@@ -66,5 +66,5 @@ opt-level = 2
 # FullParams): cloning a FullParams shares the installed closures and
 # grammar pointers across clones.
 [patch.crates-io]
-whisper-rs = { git = "https://github.com/rubas/whisper_cpp.git", rev = "f0311b2907aaa130dcea38194078f59d4c6afdbd" }
-whisper-rs-sys = { git = "https://github.com/rubas/whisper_cpp.git", rev = "f0311b2907aaa130dcea38194078f59d4c6afdbd" }
+whisper-rs = { git = "https://github.com/rubas/whisper_cpp.git", rev = "81c0f476f76a452a3a3bd2191b91103c8ade0894" }
+whisper-rs-sys = { git = "https://github.com/rubas/whisper_cpp.git", rev = "81c0f476f76a452a3a3bd2191b91103c8ade0894" }

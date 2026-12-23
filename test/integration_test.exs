@@ -105,16 +105,20 @@ defmodule WhisperCpp.IntegrationTest do
 
   test "word timestamps follow the audio after a pause", %{model_path: model, pcm: pcm} do
     {:ok, model_ref} = WhisperCpp.load_model(model)
-    opts = [language: "en", word_timestamps: true, n_threads: 4]
 
-    # The same 11 s clip twice, with 8 s of silence between.
-    {:ok, %{segments: segs}} =
-      WhisperCpp.transcribe(model_ref, {:pcm_f32, pcm <> silence(8) <> pcm}, opts)
+    words = fn audio ->
+      opts = [language: "en", word_timestamps: true, n_threads: 4]
+      {:ok, %{segments: segs}} = WhisperCpp.transcribe(model_ref, {:pcm_f32, audio}, opts)
+      Enum.flat_map(segs, & &1.words)
+    end
 
-    [first | _] = words = Enum.flat_map(segs, & &1.words)
-    second = Enum.find(words, &(&1.start >= 11.0))
+    clip = words.(pcm)
 
-    assert_in_delta second.start, first.start + 19.0, 0.1
+    # The clip lasts 11 s, so it starts at 30 s and at 19 s.
+    for {lead, seconds} <- [{silence(30), 30}, {pcm <> silence(8), 19}] do
+      late = words.(lead <> pcm)
+      assert_in_delta Enum.at(late, -length(clip)).start, seconds + hd(clip).start, 0.1
+    end
   end
 
   test "no_speech_prob tells silence from speech with a language and a prompt", %{pcm: pcm} do
@@ -145,8 +149,8 @@ defmodule WhisperCpp.IntegrationTest do
   @tag :tmp_dir
   test "a truncated model file fails the load", %{model_path: model, pcm: pcm, tmp_dir: tmp_dir} do
     # Without its last 1000 bytes, a file still has the header of each
-    # tensor. Its first 500 KB hold no tensor at all.
-    for size <- [File.stat!(model).size - 1000, 500_000] do
+    # tensor. The first tensor of tiny.en starts at byte 586_235.
+    for size <- [File.stat!(model).size - 1000, 586_235] do
       assert {:error, %WhisperCpp.Error{reason: :load_error}} =
                model |> truncated_copy!(size, tmp_dir) |> WhisperCpp.load_model()
     end

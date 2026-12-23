@@ -37,6 +37,9 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   Before, whisper.cpp compared each segment with the start of the recording,
   so words after the first segment could start or end at the wrong time or
   have no length.
+- Segments and words of the first distilled models, such as
+  `distil-medium.en`, start in their window. Before, they started about
+  1007 s too early.
 - `transcribe/3` with `:offset_ms` or `:duration_ms` decodes only the
   window. Before, it converted the whole buffer first, and a NaN outside the
   window failed the call.
