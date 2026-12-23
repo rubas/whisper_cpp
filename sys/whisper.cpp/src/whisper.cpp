@@ -1948,17 +1948,25 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
                 return false;
             }
 
+            size_t n_read = 0;
+
             if (ggml_backend_buffer_is_host(tensor->buffer)) {
                 // for the CPU and Metal backend, we can read directly into the tensor
-                loader->read(loader->context, tensor->data, ggml_nbytes(tensor));
+                n_read = loader->read(loader->context, tensor->data, ggml_nbytes(tensor));
                 BYTESWAP_TENSOR(tensor);
             } else {
                 // read into a temporary buffer first, then copy to device memory
                 read_buf.resize(ggml_nbytes(tensor));
 
-                loader->read(loader->context, read_buf.data(), read_buf.size());
+                n_read = loader->read(loader->context, read_buf.data(), read_buf.size());
 
                 ggml_backend_tensor_set(tensor, read_buf.data(), 0, ggml_nbytes(tensor));
+            }
+
+            // the count of loaded tensors below misses a file that ends inside its last tensor
+            if (n_read != ggml_nbytes(tensor)) {
+                WHISPER_LOG_ERROR("%s: model file ends inside tensor '%s'\n", __func__, name.data());
+                return false;
             }
 
             total_size += ggml_nbytes(tensor);
@@ -3760,7 +3768,7 @@ struct whisper_context * whisper_init_from_file_with_params_no_state(const char 
     loader.read = [](void * ctx, void * output, size_t read_size) {
         std::ifstream * fin = (std::ifstream*)ctx;
         fin->read((char *)output, read_size);
-        return read_size;
+        return (size_t) fin->gcount();
     };
 
     loader.eof = [](void * ctx) {
@@ -4905,7 +4913,7 @@ struct whisper_vad_context * whisper_vad_init_from_file_with_params(
     loader.read = [](void * ctx, void * output, size_t read_size) {
         std::ifstream * fin = (std::ifstream*)ctx;
         fin->read((char *)output, read_size);
-        return read_size;
+        return (size_t) fin->gcount();
     };
 
     loader.eof = [](void * ctx) {
@@ -5233,17 +5241,25 @@ struct whisper_vad_context * whisper_vad_init_with_params(
                 return nullptr;
             }
 
+            size_t n_read = 0;
+
             if (ggml_backend_buffer_is_host(tensor->buffer)) {
                 // for the CPU and Metal backend, we can read directly into the tensor
-                loader->read(loader->context, tensor->data, ggml_nbytes(tensor));
+                n_read = loader->read(loader->context, tensor->data, ggml_nbytes(tensor));
                 BYTESWAP_TENSOR(tensor);
             } else {
                 // read into a temporary buffer first, then copy to device memory
                 read_buf.resize(ggml_nbytes(tensor));
 
-                loader->read(loader->context, read_buf.data(), read_buf.size());
+                n_read = loader->read(loader->context, read_buf.data(), read_buf.size());
 
                 ggml_backend_tensor_set(tensor, read_buf.data(), 0, ggml_nbytes(tensor));
+            }
+
+            // the count of loaded tensors below misses a file that ends inside its last tensor
+            if (n_read != ggml_nbytes(tensor)) {
+                WHISPER_LOG_ERROR("%s: model file ends inside tensor '%s'\n", __func__, name.data());
+                return nullptr;
             }
 
             total_size += ggml_nbytes(tensor);
