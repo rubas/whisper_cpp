@@ -6,13 +6,11 @@
 
 #![deny(unsafe_code)]
 
-use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use parking_lot::Mutex;
 use rustler::types::binary::Binary;
 use rustler::{Encoder, Env, LocalPid, NifMap, ResourceArc, Term};
 use whisper_rs::{WhisperContext, WhisperContextParameters};
@@ -24,7 +22,7 @@ mod native_log;
 mod transcribe;
 mod vad;
 
-use errors::kind_of;
+use errors::NativeError;
 use transcribe::{TranscribeRequest, Window};
 
 #[allow(missing_docs)]
@@ -70,35 +68,6 @@ const GPU_BACKEND: Option<&str> = if cfg!(feature = "cuda") {
     None
 };
 
-#[derive(Debug, NifMap)]
-struct NativeError {
-    r#type: String,
-    message: String,
-    details: HashMap<String, String>,
-}
-
-impl NativeError {
-    fn new(type_name: &str, message: impl Into<String>) -> Self {
-        Self {
-            r#type: type_name.to_owned(),
-            message: message.into(),
-            details: HashMap::new(),
-        }
-    }
-
-    fn with_detail(mut self, key: &str, value: impl Into<String>) -> Self {
-        self.details.insert(key.to_owned(), value.into());
-        self
-    }
-}
-
-impl From<anyhow::Error> for NativeError {
-    fn from(err: anyhow::Error) -> Self {
-        let kind = kind_of(&err).unwrap_or("inference_error");
-        NativeError::new(kind, format!("{err:#}"))
-    }
-}
-
 /// Opaque BEAM resource holding a loaded whisper.cpp context. The mutex
 /// only wraps the brief `create_state()` step; inference itself runs
 /// without it. See `transcribe::transcribe_one`.
@@ -127,7 +96,12 @@ impl rustler::Resource for WhisperResource {}
 /// scheduler pay only for the spawn.
 impl Drop for WhisperResource {
     fn drop(&mut self) {
-        if let Some(ctx) = self.ctx.get_mut().take() {
+        let ctx = self
+            .ctx
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(ctx) = ctx {
             // `thread::spawn` panics when the OS refuses a thread, and
             // a panic inside a resource destructor aborts the whole VM:
             // fall back to freeing inline (slow, but safe).
@@ -404,13 +378,7 @@ fn nif_transcribe<'a>(
             request.offset_ms,
             request.duration_ms,
         )?;
-        Ok(transcribe::transcribe_one(
-            &model,
-            window,
-            &request,
-            cancelled,
-            progress_pid,
-        )?)
+        transcribe::transcribe_one(&model, window, &request, cancelled, progress_pid)
     });
 
     encode_result(env, result)
@@ -597,38 +565,5 @@ mod tests {
         let err = result.unwrap_err();
         assert_eq!(err.r#type, "nif_panic");
         assert_eq!(err.message, "boom");
-    }
-
-    #[test]
-    fn native_error_message_omits_the_kind_tag() {
-        use errors::{ErrorContext as _, inference_error, invalid_request, load_error};
-
-        let state_err = Err::<(), _>(std::io::Error::other("out of memory"))
-            .inference_error_ctx("failed to create whisper state")
-            .unwrap_err();
-        for (err, r#type, message) in [
-            (
-                invalid_request("bad request"),
-                "invalid_request",
-                "bad request",
-            ),
-            (load_error("bad model"), "load_error", "bad model"),
-            (
-                inference_error("bad inference"),
-                "inference_error",
-                "bad inference",
-            ),
-            (
-                state_err,
-                "inference_error",
-                "failed to create whisper state: out of memory",
-            ),
-        ] {
-            let native = NativeError::from(err);
-            assert_eq!(
-                (native.r#type.as_str(), native.message.as_str()),
-                (r#type, message)
-            );
-        }
     }
 }
