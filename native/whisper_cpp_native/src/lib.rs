@@ -22,7 +22,7 @@ mod native_log;
 mod transcribe;
 mod vad;
 
-use errors::NativeError;
+use errors::{NativeError, invalid_request, load_error};
 use transcribe::{TranscribeRequest, Window};
 
 #[allow(missing_docs)]
@@ -198,8 +198,7 @@ fn resolve_device(
         }
         // A coreml build loads the `-encoder.mlmodelc` sidecar in every
         // state and ignores `use_gpu`, so it cannot honour a CPU request.
-        (Some("cpu"), Some("coreml")) => Err(NativeError::new(
-            "invalid_request",
+        (Some("cpu"), Some("coreml")) => Err(invalid_request(
             "a coreml build uses the Core ML encoder whenever the model's \
              -encoder.mlmodelc is present and cannot turn it off per model; \
              build without coreml for CPU-only inference",
@@ -207,13 +206,10 @@ fn resolve_device(
         .with_detail("requested", "cpu")
         .with_detail("enabled", "coreml")),
         (None | Some("auto" | "cpu"), _) => Ok((false, "cpu")),
-        (Some(other), Some(label)) if other == label => Err(NativeError::new(
-            "load_error",
-            "no GPU found for the requested device",
-        )
-        .with_detail("requested", other)),
-        (Some(other), _) => Err(NativeError::new(
-            "invalid_request",
+        (Some(other), Some(label)) if other == label => {
+            Err(load_error("no GPU found for the requested device").with_detail("requested", other))
+        }
+        (Some(other), _) => Err(invalid_request(
             "requested device backend is not enabled in this NIF artefact",
         )
         .with_detail("requested", other)
@@ -248,10 +244,8 @@ fn nif_load_model(env: Env<'_>, path: String, opts: LoadOpts) -> Term<'_> {
     let result = run_with_panic_protection(|| {
         let path_buf = PathBuf::from(&path);
         if !path_buf.is_file() {
-            return Err(
-                NativeError::new("invalid_request", "model path is not a regular file")
-                    .with_detail("path", path.clone()),
-            );
+            return Err(invalid_request("model path is not a regular file")
+                .with_detail("path", path.clone()));
         }
 
         let (use_gpu, device_label) =
@@ -261,7 +255,7 @@ fn nif_load_model(env: Env<'_>, path: String, opts: LoadOpts) -> Term<'_> {
         ctx_params.use_gpu(use_gpu);
 
         let ctx = WhisperContext::new_with_params(&path_buf, ctx_params).map_err(|reason| {
-            NativeError::new("load_error", "failed to load whisper.cpp model")
+            load_error("failed to load whisper.cpp model")
                 .with_detail("reason", reason.to_string())
                 .with_detail("path", path.clone())
                 .with_detail("device", device_label.to_owned())
@@ -310,26 +304,21 @@ fn decode_pcm_f32(
     duration_ms: Option<u32>,
 ) -> Result<Window, NativeError> {
     if bytes.is_empty() {
-        return Err(NativeError::new(
-            "invalid_request",
-            "samples binary is empty",
-        ));
+        return Err(invalid_request("samples binary is empty"));
     }
 
     if !bytes.len().is_multiple_of(4) {
-        return Err(NativeError::new(
-            "invalid_request",
-            "samples binary length must be a multiple of 4 (f32)",
-        )
-        .with_detail("byte_length", bytes.len().to_string()));
+        return Err(
+            invalid_request("samples binary length must be a multiple of 4 (f32)")
+                .with_detail("byte_length", bytes.len().to_string()),
+        );
     }
 
     // whisper.cpp takes sample counts as i32; larger buffers would
     // silently truncate at the FFI boundary.
     let buffer_len = bytes.len() / 4;
     if buffer_len > i32::MAX as usize {
-        return Err(NativeError::new(
-            "invalid_request",
+        return Err(invalid_request(
             "samples binary exceeds the supported length (i32::MAX samples, about 37 hours)",
         )
         .with_detail("samples", buffer_len.to_string()));
@@ -342,8 +331,7 @@ fn decode_pcm_f32(
     for (index, chunk) in chunks.iter().enumerate().take(end).skip(start) {
         let value = f32::from_le_bytes(*chunk);
         if !value.is_finite() {
-            return Err(NativeError::new(
-                "invalid_request",
+            return Err(invalid_request(
                 "samples binary contains a non-finite sample (NaN or infinity); \
                  the upstream decoder produced corrupted audio",
             )
