@@ -61,8 +61,8 @@ defmodule WhisperCpp.Native do
   Resolves a requested language the way `transcribe/5` does: the ISO
   code, or `""` when a multilingual model auto-detects.
   """
-  @spec resolve_language(String.t() | nil, boolean()) :: {:ok, String.t()} | {:error, map()}
-  def resolve_language(language, multilingual), do: nif_resolve_language(language, multilingual)
+  @spec resolve_language(String.t() | nil, boolean(), pos_integer()) :: {:ok, String.t()} | {:error, map()}
+  def resolve_language(language, multilingual, n_vocab), do: nif_resolve_language(language, multilingual, n_vocab)
 
   @doc "Reports the active runtime backends compiled into this NIF artefact."
   @spec available_devices() :: {:ok, map()} | {:error, map()}
@@ -102,7 +102,7 @@ defmodule WhisperCpp.Native do
   @spec abort_handle_aborted?(reference()) :: boolean()
   def abort_handle_aborted?(handle), do: nif_abort_handle_aborted(handle)
 
-  defp nif_resolve_language(_language, _multilingual), do: :erlang.nif_error(:nif_not_loaded)
+  defp nif_resolve_language(_language, _multilingual, _n_vocab), do: :erlang.nif_error(:nif_not_loaded)
 
   defp nif_available_devices, do: :erlang.nif_error(:nif_not_loaded)
   defp nif_load_model(_path, _opts), do: :erlang.nif_error(:nif_not_loaded)

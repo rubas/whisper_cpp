@@ -377,9 +377,17 @@ fn nif_transcribe<'a>(
 /// model - the table is compiled into whisper.cpp.
 #[rustler::nif]
 #[allow(clippy::needless_pass_by_value)]
-fn nif_resolve_language(env: Env<'_>, language: Option<String>, multilingual: bool) -> Term<'_> {
+fn nif_resolve_language(
+    env: Env<'_>,
+    language: Option<String>,
+    multilingual: bool,
+    n_vocab: usize,
+) -> Term<'_> {
     let result = run_with_panic_protection(|| {
-        Ok(transcribe::resolve_language(language.as_deref(), multilingual)?.unwrap_or_default())
+        Ok(
+            transcribe::resolve_language(language.as_deref(), multilingual, n_vocab)?
+                .unwrap_or_default(),
+        )
     });
     encode_result(env, result)
 }

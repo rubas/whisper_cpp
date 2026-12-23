@@ -293,6 +293,18 @@ defmodule WhisperCppTest do
                WhisperCpp.transcribe_slice(multilingual, buffer, {0.0, 0.1}, language: "de")
     end
 
+    test "rejects Cantonese on a multilingual model without it", %{model: model, buffer: buffer} do
+      tiny = %{model | multilingual: true, n_vocab: 51_865}
+
+      assert {:error, %Error{reason: :invalid_request, message: msg}} =
+               WhisperCpp.transcribe_slice(tiny, buffer, {0.0, 0.1}, language: "yue")
+
+      assert msg =~ "Cantonese"
+
+      assert {:ok, %WhisperCpp.Transcription{language: "yue"}} =
+               WhisperCpp.transcribe_slice(%{tiny | n_vocab: 51_866}, buffer, {0.0, 0.1}, language: "yue")
+    end
+
     test "rejects non-finite samples inside the short window only", %{model: model} do
       silence = <<0::size(16_000 * 4)-unit(8)>>
 

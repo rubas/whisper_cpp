@@ -4,6 +4,13 @@ All notable changes to `whisper_cpp` will be documented in this file. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- `language: "yue"` (Cantonese) returns `:invalid_request` on a model from
+  before large-v3, because only large-v3 and large-v3-turbo know it. Before,
+  the result said `language: "yue"`, but its text was an English translation.
+
 ## [0.6.0] - 2026-12-23
 
 ### Changed
