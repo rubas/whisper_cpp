@@ -185,7 +185,8 @@ defmodule WhisperCpp do
   - `:language` - ISO 639-1 code (`"de"`), a full language name whisper.cpp
     knows (`"german"`), or `"auto"`. `nil` (default) auto-detects on
     multilingual models; English-only models resolve `nil`/`"auto"` to
-    `"en"` and reject any other language. Unknown codes - including BCP 47
+    `"en"` and reject any other language. Only large-v3 and large-v3-turbo
+    know Cantonese (`"yue"`). Unknown codes - including BCP 47
     tags such as `"de-CH"` - return `{:error, %Error{reason: :invalid_request}}`.
   - `:translate` - translate to English instead of transcribing.
   - `:initial_prompt` - free-text context prepended via `<|startofprev|>`
@@ -347,8 +348,8 @@ defmodule WhisperCpp do
   # do not depend on slice length: a request the native path rejects
   # must not succeed just because the window is under 0.3 s. Returns the
   # language an empty native result reports.
-  defp validate_request_semantics(%Model{multilingual: multilingual}, opts) do
-    with {:ok, language} <- check_language(Keyword.get(opts, :language), multilingual),
+  defp validate_request_semantics(%Model{multilingual: multilingual, n_vocab: n_vocab}, opts) do
+    with {:ok, language} <- check_language(Keyword.get(opts, :language), multilingual, n_vocab),
          :ok <- check_translate(Keyword.get(opts, :translate, false), multilingual),
          :ok <- check_prompt(Keyword.get(opts, :initial_prompt)),
          :ok <- check_vad_path(Keyword.get(opts, :vad_model_path)) do
@@ -357,8 +358,8 @@ defmodule WhisperCpp do
   end
 
   # The native resolver, so both paths report the same code.
-  defp check_language(language, multilingual) do
-    with {:error, payload} <- Native.resolve_language(language, multilingual),
+  defp check_language(language, multilingual, n_vocab) do
+    with {:error, payload} <- Native.resolve_language(language, multilingual, n_vocab),
          do: {:error, Error.from_native(payload)}
   end
 

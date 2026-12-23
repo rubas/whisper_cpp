@@ -94,6 +94,8 @@ pub(crate) fn u32_to_i32(n: u32) -> i32 {
     i32::try_from(n).unwrap_or(i32::MAX)
 }
 
+const LARGE_V3_N_VOCAB: usize = 51_866;
+
 /// Resolve the caller's language request against whisper.cpp's language
 /// table and the loaded model to its ISO code (`"german"` becomes
 /// `"de"`). `Ok(None)` means auto-detect.
@@ -101,9 +103,13 @@ pub(crate) fn u32_to_i32(n: u32) -> i32 {
 /// English-only checkpoints never auto-detect: whisper.cpp's detection
 /// pass scores language tokens the model was not trained with, so `nil`
 /// and `"auto"` resolve to `"en"` and any other language is rejected.
+///
+/// Cantonese came with large-v3. In an older vocabulary, whisper.cpp takes
+/// the next token for it, which is `<|translate|>`, and returns English.
 pub(crate) fn resolve_language(
     requested: Option<&str>,
     multilingual: bool,
+    n_vocab: usize,
 ) -> Result<Option<String>, NativeError> {
     match requested {
         None | Some("auto") => {
@@ -132,6 +138,11 @@ pub(crate) fn resolve_language(
                     "model is English-only; language {lang:?} is unavailable \
                      (use \"en\", \"auto\", or omit the option)"
                 )));
+            }
+            if code == "yue" && n_vocab < LARGE_V3_N_VOCAB {
+                return Err(invalid_request(
+                    "model does not know Cantonese; use a large-v3 or large-v3-turbo model",
+                ));
             }
             Ok(Some(code.to_owned()))
         }
@@ -288,7 +299,11 @@ pub(crate) fn transcribe_one(
     progress_pid: Option<LocalPid>,
 ) -> Result<TranscriptionResult, NativeError> {
     let token_eot = model.token_eot;
-    let language = resolve_language(request.language.as_deref(), model.multilingual)?;
+    let language = resolve_language(
+        request.language.as_deref(),
+        model.multilingual,
+        model.n_vocab,
+    )?;
 
     if request.translate && !model.multilingual {
         return Err(invalid_request(
@@ -635,7 +650,7 @@ mod tests {
             ("english", false, "en"),
         ] {
             assert_eq!(
-                resolve_language(Some(requested), multilingual).unwrap(),
+                resolve_language(Some(requested), multilingual, LARGE_V3_N_VOCAB).unwrap(),
                 Some(code.to_owned()),
                 "{requested:?}"
             );
@@ -644,14 +659,14 @@ mod tests {
 
     #[test]
     fn resolve_language_maps_nil_and_auto_per_model() {
-        assert_eq!(resolve_language(None, true).unwrap(), None);
-        assert_eq!(resolve_language(Some("auto"), true).unwrap(), None);
+        assert_eq!(resolve_language(None, true, 51_865).unwrap(), None);
+        assert_eq!(resolve_language(Some("auto"), true, 51_865).unwrap(), None);
         assert_eq!(
-            resolve_language(None, false).unwrap(),
+            resolve_language(None, false, 51_864).unwrap(),
             Some("en".to_owned())
         );
         assert_eq!(
-            resolve_language(Some("auto"), false).unwrap(),
+            resolve_language(Some("auto"), false, 51_864).unwrap(),
             Some("en".to_owned())
         );
     }
@@ -661,15 +676,23 @@ mod tests {
         for bad in [
             "de-CH", "gsw", "klingon", "German", " ", "en\0", "\0", "de\0ch",
         ] {
-            let err = resolve_language(Some(bad), true).unwrap_err();
+            let err = resolve_language(Some(bad), true, 51_865).unwrap_err();
             assert_eq!(err.r#type, "invalid_request", "{bad:?}");
         }
     }
 
     #[test]
     fn resolve_language_rejects_non_english_on_english_only_models() {
-        let err = resolve_language(Some("de"), false).unwrap_err();
+        let err = resolve_language(Some("de"), false, 51_864).unwrap_err();
         assert_eq!(err.r#type, "invalid_request");
+    }
+
+    #[test]
+    fn resolve_language_rejects_cantonese_before_large_v3() {
+        for requested in ["yue", "cantonese"] {
+            let err = resolve_language(Some(requested), true, 51_865).unwrap_err();
+            assert_eq!(err.r#type, "invalid_request", "{requested:?}");
+        }
     }
 
     fn word_token(bytes: &[u8], t0: i64, t1: i64, p: f32) -> WordToken {
