@@ -3856,7 +3856,7 @@ struct whisper_context * whisper_init_with_params_no_state(struct whisper_model_
     if (!model_loaded) {
         loader->close(loader->context);
         WHISPER_LOG_ERROR("%s: failed to load model\n", __func__);
-        delete ctx;
+        whisper_free(ctx);
         return nullptr;
     }
 
@@ -4940,7 +4940,9 @@ struct whisper_vad_context * whisper_vad_init_with_params(
         }
     }
 
-    whisper_vad_context * vctx = new whisper_vad_context;
+    // frees the context on each failure below; the () zeroes the pointers that whisper_vad_free reads
+    std::unique_ptr<whisper_vad_context, decltype(&whisper_vad_free)> vctx_guard(new whisper_vad_context(), whisper_vad_free);
+    whisper_vad_context * vctx = vctx_guard.get();
     vctx->n_threads = params.n_threads;
     vctx->params.use_gpu = params.use_gpu;
     vctx->params.gpu_device = params.gpu_device;
@@ -5260,11 +5262,10 @@ struct whisper_vad_context * whisper_vad_init_with_params(
     }
 
     if (!whisper_vad_init_context(vctx)) {
-        whisper_vad_free(vctx);
         return nullptr;
     }
 
-    return vctx;
+    return vctx_guard.release();
 }
 
 void whisper_vad_reset_state(whisper_vad_context * vctx) {
