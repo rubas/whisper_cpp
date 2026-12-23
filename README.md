@@ -8,7 +8,7 @@ pass it 16 kHz mono f32 PCM, and get back structured segments. No subprocess, no
 
 ```elixir
 def deps do
-  [{:whisper_cpp, "~> 0.5.0"}]
+  [{:whisper_cpp, "~> 0.6.0"}]
 end
 ```
 
