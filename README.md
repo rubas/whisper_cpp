@@ -1,6 +1,6 @@
 # whisper_cpp
 
-Elixir bindings for [whisper.cpp](https://github.com/ggerganov/whisper.cpp) speech-to-text. A Rustler NIF on the
+Elixir bindings for [whisper.cpp](https://github.com/ggml-org/whisper.cpp) speech-to-text. A Rustler NIF on the
 [`whisper-rs`](https://codeberg.org/tazz4843/whisper-rs) crate runs whisper.cpp in the BEAM process. You load a model,
 pass it 16 kHz mono f32 PCM, and get back structured segments. No subprocess, no Python, no temporary files.
 

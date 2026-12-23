@@ -1,6 +1,6 @@
 defmodule WhisperCpp do
   @moduledoc """
-  Native Elixir bindings for [whisper.cpp](https://github.com/ggerganov/whisper.cpp).
+  Native Elixir bindings for [whisper.cpp](https://github.com/ggml-org/whisper.cpp).
 
   A thin wrapper around the
   [`whisper-rs`](https://codeberg.org/tazz4843/whisper-rs) crate, calling
