@@ -65,9 +65,12 @@ The precompiled NIFs, the GPU variants included, need this CPU:
 | `aarch64-unknown-linux-gnu` | ARMv8.2-A with dotprod and fp16 (Neoverse N1, Cortex-A76, or newer) |
 | `aarch64-apple-darwin`      | Apple M1 or newer                                                   |
 
-On an older CPU, build from source with `WHISPER_CPP_BUILD=1`. A source build tunes ggml for the CPU it runs on. This
-baseline applies from 0.5.0. Up to 0.4.1, the `aarch64-unknown-linux-gnu` NIFs need SVE and i8mm, and the 0.3.1
-`x86_64-unknown-linux-gnu` NIF needs AVX-512.
+The Linux NIFs need glibc 2.35 or newer, such as Ubuntu 22.04 or Debian 12. Up to 0.5.2, they need glibc 2.38. Check a
+host with `ldd --version`.
+
+On an older CPU or glibc, build from source with `WHISPER_CPP_BUILD=1`. A source build tunes ggml for the CPU it runs
+on. The CPU baseline applies from 0.5.0. Up to 0.4.1, the `aarch64-unknown-linux-gnu` NIFs need SVE and i8mm, and the
+0.3.1 `x86_64-unknown-linux-gnu` NIF needs AVX-512.
 
 A source build can use any `whisper-rs` backend: `cuda`, `hipblas`, `vulkan`, `metal`, `coreml`, `intel-sycl`,
 `openblas`, or `openmp`.

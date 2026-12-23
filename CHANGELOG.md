@@ -11,6 +11,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   the machine has no GPU for that backend. Before, the model ran on the CPU
   and still said `device: :cuda`. `:auto` keeps the fallback, and the model
   then reports `device: :cpu`.
+- The precompiled Linux NIFs need glibc 2.35 (was 2.38), so they load on
+  Ubuntu 22.04 and Debian 12.
 - `:print_progress` is deprecated. It never did anything, because whisper.cpp
   prints no progress. Use `:progress_pid`.
 - The vendor branch holds the sources of whisper.cpp 1.9.6 with our fixes on
