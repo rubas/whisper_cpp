@@ -381,7 +381,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 [[package]]
 name = "whisper-rs"
 version = "0.16.0"
-source = "git+https://github.com/rubas/whisper_cpp.git?rev=1f3c84e887d9811463ba8fed6459d21a19e000a3#1f3c84e887d9811463ba8fed6459d21a19e000a3"
+source = "git+https://github.com/rubas/whisper_cpp.git?rev=f57802fa4cf95d464815e2417978f181895c8103#f57802fa4cf95d464815e2417978f181895c8103"
 dependencies = [
  "libc",
  "whisper-rs-sys",
@@ -390,7 +390,7 @@ dependencies = [
 [[package]]
 name = "whisper-rs-sys"
 version = "0.15.0"
-source = "git+https://github.com/rubas/whisper_cpp.git?rev=1f3c84e887d9811463ba8fed6459d21a19e000a3#1f3c84e887d9811463ba8fed6459d21a19e000a3"
+source = "git+https://github.com/rubas/whisper_cpp.git?rev=f57802fa4cf95d464815e2417978f181895c8103#f57802fa4cf95d464815e2417978f181895c8103"
 dependencies = [
  "bindgen",
  "cfg-if",

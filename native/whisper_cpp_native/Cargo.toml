@@ -57,15 +57,13 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2
 
-# Upstream whisper-rs 0.16.0 (latest release) has two open callback bugs
-# (codeberg.org/tazz4843/whisper-rs issues 277/271, fix PR 278) and
-# vendors whisper.cpp 1.8.3. The `vendor/whisper-rs-0.16.0-patched`
-# branch of this repo carries the published 0.16.0 with the callback
-# and CString-leak fixes plus the whisper.cpp submodule at v1.9.5. Drop
-# both patches once a whisper-rs release lands the fixes and re-vendors
-# (issue #26). Known upstream design holes left untouched (unreachable
-# from this crate, which never clones FullParams): cloning a FullParams
-# shares the installed closures and grammar pointers across clones.
+# We maintain our own whisper-rs on the `vendor/whisper-rs-0.16.0-patched`
+# branch of this repo: the published 0.16.0 with the callback and
+# CString-leak fixes, and the whisper.cpp submodule at v1.9.6. Upstream
+# has no commit since 2026-03. Known design holes left untouched
+# (unreachable from this crate, which never clones FullParams): cloning a
+# FullParams shares the installed closures and grammar pointers across
+# clones.
 [patch.crates-io]
-whisper-rs = { git = "https://github.com/rubas/whisper_cpp.git", rev = "1f3c84e887d9811463ba8fed6459d21a19e000a3" }
-whisper-rs-sys = { git = "https://github.com/rubas/whisper_cpp.git", rev = "1f3c84e887d9811463ba8fed6459d21a19e000a3" }
+whisper-rs = { git = "https://github.com/rubas/whisper_cpp.git", rev = "f57802fa4cf95d464815e2417978f181895c8103" }
+whisper-rs-sys = { git = "https://github.com/rubas/whisper_cpp.git", rev = "f57802fa4cf95d464815e2417978f181895c8103" }
