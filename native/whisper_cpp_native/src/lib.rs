@@ -78,7 +78,7 @@ pub(crate) struct WhisperResource {
     pub(crate) ctx: Mutex<Option<WhisperContext>>,
     sampling_rate: usize,
     pub(crate) multilingual: bool,
-    pub(crate) n_vocab: usize,
+    n_vocab: usize,
     /// `<|endoftext|>` token id - text tokens occupy `[0, token_eot)`,
     /// everything above is timestamp / language / control. Read from the
     /// loaded model at load time so the boundary stays correct across

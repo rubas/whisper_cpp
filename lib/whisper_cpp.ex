@@ -349,18 +349,14 @@ defmodule WhisperCpp do
   # must not succeed just because the window is under 0.3 s. Returns the
   # language an empty native result reports.
   defp validate_request_semantics(%Model{multilingual: multilingual, n_vocab: n_vocab}, opts) do
-    with {:ok, language} <- check_language(Keyword.get(opts, :language), multilingual, n_vocab),
+    # The native resolver, so both paths report the same code.
+    with {:ok, language} <-
+           opts |> Keyword.get(:language) |> Native.resolve_language(multilingual, n_vocab) |> native_call(),
          :ok <- check_translate(Keyword.get(opts, :translate, false), multilingual),
          :ok <- check_prompt(Keyword.get(opts, :initial_prompt)),
          :ok <- check_vad_path(Keyword.get(opts, :vad_model_path)) do
       {:ok, language}
     end
-  end
-
-  # The native resolver, so both paths report the same code.
-  defp check_language(language, multilingual, n_vocab) do
-    with {:error, payload} <- Native.resolve_language(language, multilingual, n_vocab),
-         do: {:error, Error.from_native(payload)}
   end
 
   defp check_translate(true, false = _multilingual) do
