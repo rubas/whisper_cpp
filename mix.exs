@@ -60,7 +60,7 @@ defmodule WhisperCpp.MixProject do
       licenses: ["MIT"],
       links: %{
         "GitHub" => @source_url,
-        "whisper.cpp" => "https://github.com/ggerganov/whisper.cpp",
+        "whisper.cpp" => "https://github.com/ggml-org/whisper.cpp",
         "whisper-rs" => "https://codeberg.org/tazz4843/whisper-rs"
       },
       files: ~w(lib
