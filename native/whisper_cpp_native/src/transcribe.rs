@@ -3,11 +3,10 @@
 //! segment/word collection.
 
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{Arc, PoisonError, mpsc};
 
-use crate::errors::{ErrorContext as _, inference_error, invalid_request};
+use crate::errors::{NativeError, inference_error, invalid_request};
 use crate::vad::{self, VadOutcome};
 use rustler::{Encoder, LocalPid, NifMap, OwnedEnv};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperState};
@@ -105,7 +104,7 @@ pub(crate) fn u32_to_i32(n: u32) -> i32 {
 pub(crate) fn resolve_language(
     requested: Option<&str>,
     multilingual: bool,
-) -> anyhow::Result<Option<String>> {
+) -> Result<Option<String>, NativeError> {
     match requested {
         None | Some("auto") => {
             if multilingual {
@@ -287,7 +286,7 @@ pub(crate) fn transcribe_one(
     request: &TranscribeRequest,
     cancelled: impl Fn() -> bool + 'static,
     progress_pid: Option<LocalPid>,
-) -> anyhow::Result<TranscriptionResult> {
+) -> Result<TranscriptionResult, NativeError> {
     let token_eot = model.token_eot;
     let language = resolve_language(request.language.as_deref(), model.multilingual)?;
 
@@ -346,19 +345,18 @@ pub(crate) fn transcribe_one(
     // 40 samples the mel spectrogram has no frame (`n_len_org = 1 +
     // (n - 200) / 160` is 0), so detection and `full()` fail. With a pinned
     // language the same audio decodes to nothing; return that result. An
-    // empty window never reaches whisper: the mel reflect pad reads out of
-    // bounds on it.
+    // empty window gives that result too, because whisper-rs rejects it.
     if inference_samples.is_empty() || (language.is_none() && inference_samples.len() <= 40) {
         return Ok(TranscriptionResult::empty(language, duration_s));
     }
 
     let mut state: WhisperState = {
-        let ctx_guard = model.ctx.lock();
+        let ctx_guard = model.ctx.lock().unwrap_or_else(PoisonError::into_inner);
         ctx_guard
             .as_ref()
             .expect("whisper context is only taken in Drop")
             .create_state()
-            .inference_error_ctx("failed to create whisper state")?
+            .map_err(|e| inference_error(format!("failed to create whisper state: {e}")))?
     };
 
     let mut params = build_params(request, language.as_deref());
@@ -425,11 +423,11 @@ fn extract_segment(
     seg: &whisper_rs::WhisperSegment<'_>,
     words: Option<WordSplit>,
     token_eot: u32,
-) -> anyhow::Result<SegmentResult> {
+) -> Result<SegmentResult, NativeError> {
     let text = seg
         .to_str_lossy()
         .map(std::borrow::Cow::into_owned)
-        .inference_error_ctx("failed to read segment text")?;
+        .map_err(|e| inference_error(format!("failed to read segment text: {e}")))?;
 
     let start = cs_to_s(seg.start_timestamp());
     let end = cs_to_s(seg.end_timestamp());
@@ -461,7 +459,7 @@ fn extract_segment(
 
         if let Some(ref mut buf) = word_tokens {
             buf.push(WordToken {
-                bytes: tok.to_bytes().map(<[u8]>::to_vec).unwrap_or_default(),
+                bytes: tok.to_bytes().map_or_default(<[u8]>::to_vec),
                 t0: data.t0,
                 t1: data.t1,
                 p: data.p,
@@ -616,7 +614,6 @@ fn cs_to_s(cs: i64) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::errors::kind_of;
 
     #[test]
     fn window_selects_offset_and_duration_in_samples() {
@@ -665,14 +662,14 @@ mod tests {
             "de-CH", "gsw", "klingon", "German", " ", "en\0", "\0", "de\0ch",
         ] {
             let err = resolve_language(Some(bad), true).unwrap_err();
-            assert_eq!(kind_of(&err), Some("invalid_request"), "{bad:?}");
+            assert_eq!(err.r#type, "invalid_request", "{bad:?}");
         }
     }
 
     #[test]
     fn resolve_language_rejects_non_english_on_english_only_models() {
         let err = resolve_language(Some("de"), false).unwrap_err();
-        assert_eq!(kind_of(&err), Some("invalid_request"));
+        assert_eq!(err.r#type, "invalid_request");
     }
 
     fn word_token(bytes: &[u8], t0: i64, t1: i64, p: f32) -> WordToken {

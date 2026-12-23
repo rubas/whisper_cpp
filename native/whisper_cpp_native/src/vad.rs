@@ -8,7 +8,7 @@
 //! plus short silence gaps), and remaps the resulting timestamps back
 //! to the original timeline.
 
-use crate::errors::{inference_error, invalid_request, load_error};
+use crate::errors::{NativeError, inference_error, invalid_request, load_error};
 use crate::transcribe::TranscribeRequest;
 use whisper_rs::{WhisperVadContext, WhisperVadContextParams, WhisperVadParams};
 
@@ -50,7 +50,7 @@ pub(crate) fn filter_speech(
     req: &TranscribeRequest,
     samples: &[f32],
     origin_offset: usize,
-) -> anyhow::Result<VadOutcome> {
+) -> Result<VadOutcome, NativeError> {
     // Validate the model path even when the window is empty - a bad
     // path is a caller error regardless of the audio.
     if !std::path::Path::new(model_path).is_file() {
