@@ -17,15 +17,16 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   top, not a submodule.
 
 ### Fixed
-- A model that does not fit in GPU memory or RAM returns `:load_error`.
-  Before, ggml aborted and took the BEAM down.
+- A model that does not fit in GPU memory or RAM returns `:load_error`, and
+  so does a `:vad_model_path`. Before, ggml aborted and took the BEAM down.
 - A decode that runs out of memory returns `:inference_error`. Before,
   whisper.cpp freed its state twice, which crashed the BEAM
   (ggml-org/whisper.cpp#4218).
 - A failed `load_model/2` frees the memory of the model. Before, each try
   with a truncated file kept up to the size of the model.
-- `load_model/2` and `:vad_model_path` reject a file that ends inside its
-  last tensor. Before, the model loaded and returned nonsense.
+- `load_model/2` and `:vad_model_path` reject a file that ends before its
+  first tensor or inside its last one. Before, the model loaded and returned
+  no text or nonsense.
 - The inference stops when the calling process dies. Before, it ran to the
   end and kept a dirty scheduler and the GPU busy.
 - `no_speech_prob` is right with a `:language`, and with an

@@ -157,31 +157,6 @@ struct LoadOpts {
 }
 
 #[derive(NifMap)]
-struct TranscribeOpts {
-    language: Option<String>,
-    translate: Option<bool>,
-    initial_prompt: Option<String>,
-    word_timestamps: Option<bool>,
-    beam_size: Option<u32>,
-    best_of: Option<u32>,
-    temperature: Option<f32>,
-    n_threads: Option<u32>,
-    n_max_text_ctx: Option<u32>,
-    offset_ms: Option<u32>,
-    duration_ms: Option<u32>,
-    no_speech_thold: Option<f32>,
-    logprob_thold: Option<f32>,
-    suppress_blank: Option<bool>,
-    suppress_non_speech_tokens: Option<bool>,
-    single_segment: Option<bool>,
-    vad_model_path: Option<String>,
-    vad_threshold: Option<f32>,
-    vad_min_speech_ms: Option<u32>,
-    vad_min_silence_ms: Option<u32>,
-    vad_speech_pad_ms: Option<u32>,
-}
-
-#[derive(NifMap)]
 struct ModelInfo {
     sampling_rate: usize,
     multilingual: bool,
@@ -409,30 +384,6 @@ fn decode_pcm_f32(
     })
 }
 
-fn build_request(opts: TranscribeOpts) -> TranscribeRequest {
-    TranscribeRequest {
-        language: opts.language,
-        translate: opts.translate.unwrap_or(false),
-        initial_prompt: opts.initial_prompt,
-        word_timestamps: opts.word_timestamps.unwrap_or(false),
-        beam_size: opts.beam_size,
-        best_of: opts.best_of,
-        temperature: opts.temperature,
-        n_threads: opts.n_threads,
-        n_max_text_ctx: opts.n_max_text_ctx,
-        no_speech_thold: opts.no_speech_thold,
-        logprob_thold: opts.logprob_thold,
-        suppress_blank: opts.suppress_blank,
-        suppress_non_speech_tokens: opts.suppress_non_speech_tokens,
-        single_segment: opts.single_segment,
-        vad_model_path: opts.vad_model_path,
-        vad_threshold: opts.vad_threshold,
-        vad_min_speech_ms: opts.vad_min_speech_ms,
-        vad_min_silence_ms: opts.vad_min_silence_ms,
-        vad_speech_pad_ms: opts.vad_speech_pad_ms,
-    }
-}
-
 /// Transcribes a single PCM buffer. The buffer may be longer than the
 /// 30 s Whisper window; whisper.cpp chunks internally. `abort` and
 /// `progress_pid` are optional cooperative hooks.
@@ -442,14 +393,17 @@ fn nif_transcribe<'a>(
     env: Env<'a>,
     model: ResourceArc<WhisperResource>,
     samples_bin: Binary,
-    opts: TranscribeOpts,
+    request: TranscribeRequest,
     abort: Option<ResourceArc<AbortHandle>>,
     progress_pid: Option<LocalPid>,
 ) -> Term<'a> {
     let cancelled = transcribe::cancel_check(abort.map(|h| Arc::clone(&h.flag)), env.pid());
     let result = run_with_panic_protection(|| {
-        let window = decode_pcm_f32(samples_bin.as_slice(), opts.offset_ms, opts.duration_ms)?;
-        let request = build_request(opts);
+        let window = decode_pcm_f32(
+            samples_bin.as_slice(),
+            request.offset_ms,
+            request.duration_ms,
+        )?;
         Ok(transcribe::transcribe_one(
             &model,
             window,

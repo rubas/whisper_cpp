@@ -103,19 +103,18 @@ defmodule WhisperCpp.IntegrationTest do
     assert Enum.all?(first.words, &match?(%WhisperCpp.Word{}, &1))
   end
 
-  test "word timestamps follow the audio of a segment that starts late", %{model_path: model, pcm: pcm} do
+  test "word timestamps follow the audio after a pause", %{model_path: model, pcm: pcm} do
     {:ok, model_ref} = WhisperCpp.load_model(model)
     opts = [language: "en", word_timestamps: true, n_threads: 4]
 
-    # The speaker starts 0.3 s into the clip. With 30 s of silence in front,
-    # whisper.cpp must find that pause at 30 s, not at the start of the buffer.
-    {:ok, %{segments: [%{words: [%{start: start} | _]} | _]}} =
-      WhisperCpp.transcribe(model_ref, {:pcm_f32, pcm}, opts)
+    # The same 11 s clip twice, with 8 s of silence between.
+    {:ok, %{segments: segs}} =
+      WhisperCpp.transcribe(model_ref, {:pcm_f32, pcm <> silence(8) <> pcm}, opts)
 
-    {:ok, %{segments: segs}} = WhisperCpp.transcribe(model_ref, {:pcm_f32, silence(30) <> pcm}, opts)
-    late = segs |> Enum.flat_map(& &1.words) |> Enum.find(&(&1.start >= 30.0))
+    [first | _] = words = Enum.flat_map(segs, & &1.words)
+    second = Enum.find(words, &(&1.start >= 11.0))
 
-    assert_in_delta late.start, 30.0 + start, 0.1
+    assert_in_delta second.start, first.start + 19.0, 0.1
   end
 
   test "no_speech_prob tells silence from speech with a language and a prompt", %{pcm: pcm} do
@@ -145,12 +144,16 @@ defmodule WhisperCpp.IntegrationTest do
 
   @tag :tmp_dir
   test "a truncated model file fails the load", %{model_path: model, pcm: pcm, tmp_dir: tmp_dir} do
-    # Without its last 1000 bytes, a file still has the header of each tensor.
-    assert {:error, %WhisperCpp.Error{reason: :load_error}} =
-             model |> truncated_copy!(tmp_dir) |> WhisperCpp.load_model()
+    # Without its last 1000 bytes, a file still has the header of each
+    # tensor. Its first 500 KB hold no tensor at all.
+    for size <- [File.stat!(model).size - 1000, 500_000] do
+      assert {:error, %WhisperCpp.Error{reason: :load_error}} =
+               model |> truncated_copy!(size, tmp_dir) |> WhisperCpp.load_model()
+    end
 
     {:ok, model_ref} = WhisperCpp.load_model(model)
-    vad = truncated_copy!(Fixtures.ensure_vad_model!(), tmp_dir)
+    vad = Fixtures.ensure_vad_model!()
+    vad = truncated_copy!(vad, File.stat!(vad).size - 1000, tmp_dir)
 
     assert {:error, %WhisperCpp.Error{reason: :load_error}} =
              WhisperCpp.transcribe(model_ref, {:pcm_f32, pcm}, vad_model_path: vad)
@@ -238,7 +241,7 @@ defmodule WhisperCpp.IntegrationTest do
   if match?({:unix, :linux}, :os.type()) do
     @tag :tmp_dir
     test "a failed load frees the model", %{model_path: model, tmp_dir: tmp_dir} do
-      path = truncated_copy!(model, tmp_dir)
+      path = truncated_copy!(model, File.stat!(model).size - 1000, tmp_dir)
       {:error, _} = WhisperCpp.load_model(path)
       baseline = rss_mb()
 
@@ -540,10 +543,9 @@ defmodule WhisperCpp.IntegrationTest do
 
   defp silence(seconds), do: <<0::size(16_000 * seconds * 4)-unit(8)>>
 
-  defp truncated_copy!(path, dir) do
+  defp truncated_copy!(path, size, dir) do
     copy = Path.join(dir, Path.basename(path))
-    bytes = File.read!(path)
-    File.write!(copy, binary_part(bytes, 0, byte_size(bytes) - 1000))
+    File.write!(copy, binary_part(File.read!(path), 0, size))
     copy
   end
 

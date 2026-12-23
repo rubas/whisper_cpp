@@ -12,7 +12,8 @@ use crate::vad::{self, VadOutcome};
 use rustler::{Encoder, LocalPid, NifMap, OwnedEnv};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperState};
 
-/// Per-call decoding request decoded from the Elixir-side `TranscribeOpts`.
+/// The options of one call, as `WhisperCpp` hands them over.
+#[derive(NifMap)]
 pub(crate) struct TranscribeRequest {
     pub(crate) language: Option<String>,
     pub(crate) translate: bool,
@@ -23,6 +24,8 @@ pub(crate) struct TranscribeRequest {
     pub(crate) temperature: Option<f32>,
     pub(crate) n_threads: Option<u32>,
     pub(crate) n_max_text_ctx: Option<u32>,
+    pub(crate) offset_ms: Option<u32>,
+    pub(crate) duration_ms: Option<u32>,
     pub(crate) no_speech_thold: Option<f32>,
     pub(crate) logprob_thold: Option<f32>,
     pub(crate) suppress_blank: Option<bool>,
@@ -251,8 +254,8 @@ fn install_callbacks(
     let Some(pid) = progress_pid else { return };
     let (tx, rx) = mpsc::channel::<i32>();
     std::thread::spawn(move || {
+        let mut owned = OwnedEnv::new();
         while let Ok(pct) = rx.recv() {
-            let mut owned = OwnedEnv::new();
             let _ = owned.send_and_clear(&pid, |env| {
                 let tag =
                     rustler::Atom::from_str(env, "whisper_progress").expect("atom name is valid");

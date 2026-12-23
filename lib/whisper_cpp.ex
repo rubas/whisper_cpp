@@ -207,7 +207,9 @@ defmodule WhisperCpp do
   - `:no_speech_thold` - drop a 30 s window as silence when its
     `no_speech_prob` is above this and its `avg_logprob` is below
     `:logprob_thold`. Default `0.6`.
-  - `:logprob_thold` - reject segments with `avg_logprob` below this.
+  - `:logprob_thold` - decode a 30 s window again at a higher temperature
+    when its `avg_logprob` is below this and it is not silence. Default
+    `-1.0`. A segment can still come back below it after the last retry.
   - `:suppress_blank`, `:suppress_non_speech_tokens` - decoder suppressions.
   - `:single_segment` - force a single segment per 30 s whisper window
     (audio longer than one window still yields several segments).
@@ -514,9 +516,9 @@ defmodule WhisperCpp do
   defp build_transcribe_opts(opts) do
     %{
       language: Keyword.get(opts, :language),
-      translate: Keyword.get(opts, :translate),
+      translate: Keyword.get(opts, :translate, false),
       initial_prompt: Keyword.get(opts, :initial_prompt),
-      word_timestamps: Keyword.get(opts, :word_timestamps),
+      word_timestamps: Keyword.get(opts, :word_timestamps, false),
       beam_size: Keyword.get(opts, :beam_size),
       best_of: Keyword.get(opts, :best_of),
       temperature: Keyword.get(opts, :temperature),
