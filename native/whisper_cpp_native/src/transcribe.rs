@@ -2,16 +2,18 @@
 //! `whisper-rs`. Owns the decoding strategy, parameter setting, and
 //! segment/word collection.
 
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 
 use crate::errors::{ErrorContext as _, inference_error, invalid_request};
 use crate::vad::{self, VadOutcome};
-use rustler::{Encoder, LocalPid, OwnedEnv};
+use rustler::{Encoder, LocalPid, NifMap, OwnedEnv};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperState};
 
-/// Per-call decoding request decoded from the Elixir-side `TranscribeOpts`.
+/// The options of one call, as `WhisperCpp` hands them over.
+#[derive(NifMap)]
 pub(crate) struct TranscribeRequest {
     pub(crate) language: Option<String>,
     pub(crate) translate: bool,
@@ -29,7 +31,6 @@ pub(crate) struct TranscribeRequest {
     pub(crate) suppress_blank: Option<bool>,
     pub(crate) suppress_non_speech_tokens: Option<bool>,
     pub(crate) single_segment: Option<bool>,
-    pub(crate) print_progress: bool,
     pub(crate) vad_model_path: Option<String>,
     pub(crate) vad_threshold: Option<f32>,
     pub(crate) vad_min_speech_ms: Option<u32>,
@@ -37,6 +38,18 @@ pub(crate) struct TranscribeRequest {
     pub(crate) vad_speech_pad_ms: Option<u32>,
 }
 
+/// The samples that `:offset_ms`/`:duration_ms` select from the buffer of
+/// the caller.
+#[derive(Debug)]
+pub(crate) struct Window {
+    pub(crate) samples: Vec<f32>,
+    /// First sample of the window in the buffer.
+    pub(crate) start: usize,
+    /// Length of the whole buffer in samples.
+    pub(crate) buffer_len: usize,
+}
+
+#[derive(NifMap)]
 pub(crate) struct WordResult {
     pub(crate) text: String,
     pub(crate) start: f32,
@@ -44,6 +57,7 @@ pub(crate) struct WordResult {
     pub(crate) probability: f32,
 }
 
+#[derive(NifMap)]
 pub(crate) struct SegmentResult {
     pub(crate) text: String,
     pub(crate) start: f32,
@@ -54,6 +68,7 @@ pub(crate) struct SegmentResult {
     pub(crate) words: Option<Vec<WordResult>>,
 }
 
+#[derive(NifMap)]
 pub(crate) struct TranscriptionResult {
     pub(crate) language: String,
     pub(crate) duration_s: f32,
@@ -178,17 +193,17 @@ fn build_params<'a>(req: &'a TranscribeRequest, language: Option<&'a str>) -> Fu
     }
 
     params.set_token_timestamps(req.word_timestamps);
-    params.set_print_progress(req.print_progress);
-    params.set_print_realtime(false);
-    params.set_print_special(false);
-    params.set_print_timestamps(false);
 
     params
 }
 
 /// Select the sample range that `:offset_ms`/`:duration_ms` describe on
 /// the buffer, clamped to its length.
-fn window(offset_ms: Option<u32>, duration_ms: Option<u32>, n_samples: usize) -> (usize, usize) {
+pub(crate) fn window(
+    offset_ms: Option<u32>,
+    duration_ms: Option<u32>,
+    n_samples: usize,
+) -> (usize, usize) {
     const SAMPLES_PER_MS: usize = 16;
     let start = (offset_ms.unwrap_or(0) as usize * SAMPLES_PER_MS).min(n_samples);
     let end = match duration_ms {
@@ -200,8 +215,26 @@ fn window(offset_ms: Option<u32>, duration_ms: Option<u32>, n_samples: usize) ->
     (start, end)
 }
 
-/// Wire optional cooperative-cancellation and progress callbacks onto
-/// the `FullParams`. Both hooks are no-ops when the caller omits them.
+/// Build the check that whisper.cpp polls: true once the caller raised its
+/// abort handle or died. The BEAM lets a dirty NIF run on after its process
+/// was killed, so nothing else stops an inference that nobody waits for.
+pub(crate) fn cancel_check(
+    abort_flag: Option<Arc<AtomicBool>>,
+    caller: LocalPid,
+) -> impl Fn() -> bool + 'static {
+    // `enif_is_process_alive` is thread-safe and reads nothing from the
+    // env, so the check may run on any thread of whisper.cpp.
+    let env = OwnedEnv::new();
+    move || {
+        abort_flag
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::SeqCst))
+            || !env.run(|env| env.is_process_alive(caller))
+    }
+}
+
+/// Wire the cancellation and the optional progress callback onto the
+/// `FullParams`.
 ///
 /// Progress messages cannot be sent directly from the callback because
 /// it fires on the dirty-CPU scheduler thread where
@@ -213,18 +246,16 @@ fn window(offset_ms: Option<u32>, duration_ms: Option<u32>, n_samples: usize) ->
 /// `state.full`), so the channel closes there and the thread exits.
 fn install_callbacks(
     params: &mut FullParams<'_, '_>,
-    abort_flag: Option<Arc<AtomicBool>>,
+    cancelled: Rc<impl Fn() -> bool + 'static>,
     progress_pid: Option<LocalPid>,
 ) {
-    if let Some(flag) = abort_flag {
-        params.set_abort_callback_safe(move || flag.load(Ordering::SeqCst));
-    }
+    params.set_abort_callback_safe(move || cancelled());
 
     let Some(pid) = progress_pid else { return };
     let (tx, rx) = mpsc::channel::<i32>();
     std::thread::spawn(move || {
+        let mut owned = OwnedEnv::new();
         while let Ok(pct) = rx.recv() {
-            let mut owned = OwnedEnv::new();
             let _ = owned.send_and_clear(&pid, |env| {
                 let tag =
                     rustler::Atom::from_str(env, "whisper_progress").expect("atom name is valid");
@@ -246,15 +277,15 @@ fn install_callbacks(
     });
 }
 
-/// Transcribe a single PCM buffer. The context mutex is held only long
+/// Transcribe the window of a PCM buffer. The context mutex is held only long
 /// enough to call `create_state()`; `WhisperState` then carries its own
 /// `Arc<WhisperInnerContext>`, so parallel transcribes on one loaded
 /// model do not serialise.
 pub(crate) fn transcribe_one(
     model: &crate::WhisperResource,
-    mut samples: Vec<f32>,
+    window: Window,
     request: &TranscribeRequest,
-    abort_flag: Option<Arc<AtomicBool>>,
+    cancelled: impl Fn() -> bool + 'static,
     progress_pid: Option<LocalPid>,
 ) -> anyhow::Result<TranscriptionResult> {
     let token_eot = model.token_eot;
@@ -274,21 +305,23 @@ pub(crate) fn transcribe_one(
         return Err(invalid_request("initial_prompt must not contain NUL bytes"));
     }
 
+    // The NIF cuts the window on the original timeline and does not use the
+    // offset of whisper.cpp, which windows the decode but not the language
+    // detection and, with VAD, would window the silence-stripped buffer.
+    let Window {
+        samples,
+        start: win_start,
+        buffer_len,
+    } = window;
     #[allow(clippy::cast_precision_loss)]
-    let duration_s = samples.len() as f32 / 16_000.0_f32;
-
-    // `:offset_ms`/`:duration_ms` cut the window here, on the original
-    // timeline. whisper.cpp's own offset windows the decode but not the
-    // language detection, which always reads the start of the buffer, and
-    // with VAD it would window the silence-stripped buffer.
-    let (win_start, win_end) = window(request.offset_ms, request.duration_ms, samples.len());
+    let duration_s = buffer_len as f32 / 16_000.0_f32;
 
     // VAD runs before any whisper state exists: silence-only audio
     // returns the documented empty transcription without paying for an
     // encoder pass. Whisper only sees the filtered copy, so the original
     // buffer is freed instead of held through the whole inference.
     let (inference_samples, vad_ranges) = if let Some(ref path) = request.vad_model_path {
-        match vad::filter_speech(path, request, &samples[win_start..win_end], win_start)? {
+        match vad::filter_speech(path, request, &samples, win_start)? {
             // No detection ran; report the resolved request or none.
             VadOutcome::NoSpeech => {
                 return Ok(TranscriptionResult::empty(language, duration_s));
@@ -299,18 +332,13 @@ pub(crate) fn transcribe_one(
             }
         }
     } else {
-        samples.truncate(win_end);
-        samples.drain(..win_start);
         (samples, None)
     };
 
     // whisper.cpp polls the abort callback only inside `full()`; honour
-    // a flag raised before the call or during the VAD pass before paying
+    // a cancellation before the call or during the VAD pass before paying
     // for the encoder.
-    if abort_flag
-        .as_ref()
-        .is_some_and(|f| f.load(Ordering::SeqCst))
-    {
+    if cancelled() {
         return Ok(TranscriptionResult::empty(language, duration_s));
     }
 
@@ -334,16 +362,15 @@ pub(crate) fn transcribe_one(
     };
 
     let mut params = build_params(request, language.as_deref());
-    let abort_flag_check = abort_flag.clone();
-    install_callbacks(&mut params, abort_flag, progress_pid);
+    let cancelled = Rc::new(cancelled);
+    install_callbacks(&mut params, Rc::clone(&cancelled), progress_pid);
 
-    if let Err(e) = state.full(params, &inference_samples) {
-        let aborted = abort_flag_check.is_some_and(|f| f.load(Ordering::SeqCst));
-        if !aborted {
-            return Err(inference_error(format!("whisper.cpp full() failed: {e}")));
-        }
-        // Abort was requested by the caller: fall through and return the
-        // segments produced before cancellation as a partial result.
+    // After a cancellation, fall through and return the segments produced
+    // before it as a partial result.
+    if let Err(e) = state.full(params, &inference_samples)
+        && !cancelled()
+    {
+        return Err(inference_error(format!("whisper.cpp full() failed: {e}")));
     }
 
     let n_segments = usize::try_from(state.full_n_segments()).unwrap_or(0);

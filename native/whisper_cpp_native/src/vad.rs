@@ -74,20 +74,11 @@ pub(crate) fn filter_speech(
     let mut vad_ctx = WhisperVadContext::new(model_path, ctx_params)
         .map_err(|e| load_error(format!("failed to load VAD model {model_path:?}: {e}")))?;
 
-    let segments = vad_ctx
+    let spans_cs: Vec<(f32, f32)> = vad_ctx
         .segments_from_samples(vad_params(req), samples)
-        .map_err(|e| inference_error(format!("VAD segmentation failed: {e}")))?;
-
-    let n = segments.num_segments();
-    let mut spans_cs = Vec::with_capacity(usize::try_from(n).unwrap_or(0));
-    for i in 0..n {
-        if let (Some(t0), Some(t1)) = (
-            segments.get_segment_start_timestamp(i),
-            segments.get_segment_end_timestamp(i),
-        ) {
-            spans_cs.push((t0, t1));
-        }
-    }
+        .map_err(|e| inference_error(format!("VAD segmentation failed: {e}")))?
+        .map(|segment| (segment.start, segment.end))
+        .collect();
 
     let ranges = build_ranges(&spans_cs, samples.len(), origin_offset);
     if ranges.is_empty() {

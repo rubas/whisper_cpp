@@ -133,7 +133,10 @@ defmodule WhisperCpp do
     `:coreml`, `:intel_sycl`, or `:auto` (default). `:auto` picks the GPU
     backend when the artefact was built with one; otherwise CPU.
     Requesting a backend that was not compiled in returns
-    `{:error, %WhisperCpp.Error{reason: :invalid_request}}`. A `coreml`
+    `{:error, %WhisperCpp.Error{reason: :invalid_request}}`. When the
+    machine has no GPU for a compiled-in backend, `:auto` runs on the CPU
+    and reports `device: :cpu` on the model, and an explicit request
+    returns `reason: :load_error`. A `coreml`
     build uses the Core ML encoder whenever the model's
     `-encoder.mlmodelc` is present and cannot turn it off per model, so
     it rejects `:cpu` the same way.
@@ -201,12 +204,17 @@ defmodule WhisperCpp do
     must be at least 1. Language detection and decoding see only the
     window, as in `transcribe_slice/4`. Timestamps stay absolute on the
     whole buffer.
-  - `:no_speech_thold` - silence detection threshold. Default `0.6`.
-  - `:logprob_thold` - reject segments with `avg_logprob` below this.
+  - `:no_speech_thold` - drop a 30 s window as silence when its
+    `no_speech_prob` is above this and its `avg_logprob` is below
+    `:logprob_thold`. Default `0.6`.
+  - `:logprob_thold` - decode a 30 s window again at a higher temperature
+    when its `avg_logprob` is below this and it is not silence. Default
+    `-1.0`. A segment can still come back below it after the last retry.
   - `:suppress_blank`, `:suppress_non_speech_tokens` - decoder suppressions.
   - `:single_segment` - force a single segment per 30 s whisper window
     (audio longer than one window still yields several segments).
-  - `:print_progress` - whisper.cpp progress to stderr.
+  - `:print_progress` - deprecated, does nothing: whisper.cpp prints no
+    progress. Use `:progress_pid`.
   - `:vad_model_path` - path to a silero VAD model in GGML format (download
     `ggml-silero-v5.1.2.bin` from
     <https://huggingface.co/ggml-org/whisper-vad>). When set, whisper.cpp
@@ -226,7 +234,8 @@ defmodule WhisperCpp do
     in-flight inference. The call returns `{:ok, partial_transcription}`
     with whatever segments completed before the abort took effect. The
     VAD pass itself is not interruptible; the flag is honoured right
-    after it, before the encoder starts.
+    after it, before the encoder starts. The inference also stops at the
+    same points when the calling process dies, with or without a handle.
   - `:progress_pid` - local pid that receives `{:whisper_progress, percent}`
     messages (0..100) as work advances; duplicate percentages are
     coalesced. Messages already in flight can arrive after the call
@@ -434,16 +443,10 @@ defmodule WhisperCpp do
   defp native_call({:error, payload}), do: {:error, Error.from_native(payload)}
 
   defp build_load_opts(opts) do
-    device =
-      case {Keyword.get(opts, :device), Keyword.get(opts, :use_gpu, true)} do
-        {nil, true} -> "auto"
-        {nil, false} -> "cpu"
-        # use_gpu: false wins, as the docs promise.
-        {device, false} when device not in [:cpu, nil] -> "cpu"
-        {device, _} -> Atom.to_string(device)
-      end
+    # use_gpu: false wins, as the docs promise.
+    device = if Keyword.get(opts, :use_gpu, true), do: Keyword.get(opts, :device, :auto), else: :cpu
 
-    %{device: device}
+    %{device: Atom.to_string(device)}
   end
 
   @device_atoms Map.new(@devices, fn a -> {Atom.to_string(a), a} end)
@@ -513,9 +516,9 @@ defmodule WhisperCpp do
   defp build_transcribe_opts(opts) do
     %{
       language: Keyword.get(opts, :language),
-      translate: Keyword.get(opts, :translate),
+      translate: Keyword.get(opts, :translate, false),
       initial_prompt: Keyword.get(opts, :initial_prompt),
-      word_timestamps: Keyword.get(opts, :word_timestamps),
+      word_timestamps: Keyword.get(opts, :word_timestamps, false),
       beam_size: Keyword.get(opts, :beam_size),
       best_of: Keyword.get(opts, :best_of),
       temperature: Keyword.get(opts, :temperature),
@@ -528,7 +531,6 @@ defmodule WhisperCpp do
       suppress_blank: Keyword.get(opts, :suppress_blank),
       suppress_non_speech_tokens: Keyword.get(opts, :suppress_non_speech_tokens),
       single_segment: Keyword.get(opts, :single_segment),
-      print_progress: Keyword.get(opts, :print_progress),
       vad_model_path: Keyword.get(opts, :vad_model_path),
       vad_threshold: Keyword.get(opts, :vad_threshold),
       vad_min_speech_ms: Keyword.get(opts, :vad_min_speech_ms),
@@ -565,7 +567,10 @@ defmodule WhisperCpp do
       word_timestamps: &is_boolean/1,
       beam_size: &decoder_count?/1,
       best_of: &decoder_count?/1,
-      temperature: &temperature?/1,
+      # whisper.cpp builds its retry ladder from the start temperature in
+      # +0.2 steps up to 1.0; a start above 1.0 yields an empty ladder and
+      # undefined decoder state.
+      temperature: &unit_interval?/1,
       n_threads: &(positive_integer?(&1) and &1 <= @ggml_max_threads),
       n_max_text_ctx: &non_neg_integer?/1,
       offset_ms: &non_neg_integer?/1,
@@ -575,6 +580,7 @@ defmodule WhisperCpp do
       suppress_blank: &is_boolean/1,
       suppress_non_speech_tokens: &is_boolean/1,
       single_segment: &is_boolean/1,
+      # Accepted until 0.6.0, so that a patch release breaks no caller.
       print_progress: &is_boolean/1,
       abort_handle: &valid_abort_handle?/1,
       progress_pid: &valid_optional_pid?/1
@@ -608,7 +614,7 @@ defmodule WhisperCpp do
   defp vad_validators do
     %{
       vad_model_path: &valid_optional_string?/1,
-      vad_threshold: &probability?/1,
+      vad_threshold: &unit_interval?/1,
       vad_min_speech_ms: &(positive_integer?(&1) and &1 <= @vad_ms_max),
       vad_min_silence_ms: &(positive_integer?(&1) and &1 <= @vad_ms_max),
       vad_speech_pad_ms: &(non_neg_integer?(&1) and &1 <= @vad_ms_max)
@@ -656,12 +662,7 @@ defmodule WhisperCpp do
 
   defp valid_optional_string?(_), do: false
 
-  defp probability?(v), do: number?(v) and v >= 0 and v <= 1
-
-  # whisper.cpp builds its retry ladder from the start temperature in
-  # +0.2 steps up to 1.0; a start above 1.0 yields an empty ladder and
-  # undefined decoder state.
-  defp temperature?(v), do: number?(v) and v >= 0 and v <= 1
+  defp unit_interval?(v), do: number?(v) and v >= 0 and v <= 1
 
   # whisper.cpp allocates WHISPER_MAX_DECODERS (8) decoder slots.
   defp decoder_count?(v), do: is_integer(v) and v in 1..8

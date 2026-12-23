@@ -14,8 +14,8 @@ rustler = "0.39.0"
 # whisper.cpp under `sys/whisper.cpp/` and exposes cargo features that
 # toggle the upstream CMake build flags.
 whisper-rs = { version = "0.16.0", default-features = false }
-# Direct dependency only for the log hook (`whisper_log_set`/`ggml_log_set`);
-# resolved from the same vendor branch as whisper-rs.
+# Direct dependency for the log hook (`whisper_log_set`) and the GPU lookup
+# (`ggml_backend_dev_by_type`); resolved from the same vendor branch as whisper-rs.
 whisper-rs-sys = "0.15.0"
 parking_lot = "0.13.0"
 anyhow = "1.0.104"
@@ -59,11 +59,12 @@ opt-level = 2
 
 # We maintain our own whisper-rs on the `vendor/whisper-rs-0.16.0-patched`
 # branch of this repo: the published 0.16.0 with the callback and
-# CString-leak fixes, and the whisper.cpp submodule at v1.9.6. Upstream
-# has no commit since 2026-03. Known design holes left untouched
-# (unreachable from this crate, which never clones FullParams): cloning a
-# FullParams shares the installed closures and grammar pointers across
-# clones.
+# CString-leak fixes, and the sources of whisper.cpp v1.9.6 with our fixes.
+# `git log -- sys/whisper.cpp` on that branch says what each fix does and
+# when to drop it. Upstream has no commit since 2026-03. Known design holes
+# left untouched (unreachable from this crate, which never clones
+# FullParams): cloning a FullParams shares the installed closures and
+# grammar pointers across clones.
 [patch.crates-io]
-whisper-rs = { git = "https://github.com/rubas/whisper_cpp.git", rev = "f57802fa4cf95d464815e2417978f181895c8103" }
-whisper-rs-sys = { git = "https://github.com/rubas/whisper_cpp.git", rev = "f57802fa4cf95d464815e2417978f181895c8103" }
+whisper-rs = { git = "https://github.com/rubas/whisper_cpp.git", rev = "81c0f476f76a452a3a3bd2191b91103c8ade0894" }
+whisper-rs-sys = { git = "https://github.com/rubas/whisper_cpp.git", rev = "81c0f476f76a452a3a3bd2191b91103c8ade0894" }

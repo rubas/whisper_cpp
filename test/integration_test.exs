@@ -103,6 +103,66 @@ defmodule WhisperCpp.IntegrationTest do
     assert Enum.all?(first.words, &match?(%WhisperCpp.Word{}, &1))
   end
 
+  test "word timestamps follow the audio after a pause", %{model_path: model, pcm: pcm} do
+    {:ok, model_ref} = WhisperCpp.load_model(model)
+
+    words = fn audio ->
+      opts = [language: "en", word_timestamps: true, n_threads: 4]
+      {:ok, %{segments: segs}} = WhisperCpp.transcribe(model_ref, {:pcm_f32, audio}, opts)
+      Enum.flat_map(segs, & &1.words)
+    end
+
+    [first | _] = words.(pcm)
+
+    # The clip lasts 11 s, so it starts at 30 s and at 19 s.
+    for {lead, seconds} <- [{silence(30), 30}, {pcm <> silence(8), 19}] do
+      again = (lead <> pcm) |> words.() |> Enum.reverse() |> Enum.find(&(&1.text == first.text))
+      assert_in_delta again.start, seconds + first.start, 0.1
+    end
+  end
+
+  test "no_speech_prob tells silence from speech with a language and a prompt", %{pcm: pcm} do
+    {:ok, model_ref} = WhisperCpp.load_model(Fixtures.ensure_multilingual_model!())
+
+    for opts <- [[], [language: "en"], [language: "en", initial_prompt: "Berlin, London."]] do
+      {:ok, %{segments: [silent | _]}} =
+        WhisperCpp.transcribe(model_ref, {:pcm_f32, silence(5)}, [n_threads: 4] ++ opts)
+
+      {:ok, %{segments: [spoken | _]}} =
+        WhisperCpp.transcribe(model_ref, {:pcm_f32, pcm}, [n_threads: 4] ++ opts)
+
+      assert silent.no_speech_prob > spoken.no_speech_prob + 0.1
+    end
+  end
+
+  @tag :tmp_dir
+  test "a model whose weights do not fit in memory fails the load", %{model_path: model, tmp_dir: tmp_dir} do
+    # An encoder width of 2^21 needs 400 TB, more than an address space
+    # holds. A GPU without room for a real model fails the same way.
+    <<head::binary-size(12), _n_audio_state::little-32, rest::binary>> = File.read!(model)
+    path = Path.join(tmp_dir, "huge.bin")
+    File.write!(path, [head, <<2 ** 21::little-32>>, rest])
+
+    assert {:error, %WhisperCpp.Error{reason: :load_error}} = WhisperCpp.load_model(path)
+  end
+
+  @tag :tmp_dir
+  test "a truncated model file fails the load", %{model_path: model, pcm: pcm, tmp_dir: tmp_dir} do
+    # Without its last 1000 bytes, a file still has the header of each
+    # tensor. The first tensor of tiny.en starts at byte 586_235.
+    for size <- [File.stat!(model).size - 1000, 586_235] do
+      assert {:error, %WhisperCpp.Error{reason: :load_error}} =
+               model |> truncated_copy!(size, tmp_dir) |> WhisperCpp.load_model()
+    end
+
+    {:ok, model_ref} = WhisperCpp.load_model(model)
+    vad = Fixtures.ensure_vad_model!()
+    vad = truncated_copy!(vad, File.stat!(vad).size - 1000, tmp_dir)
+
+    assert {:error, %WhisperCpp.Error{reason: :load_error}} =
+             WhisperCpp.transcribe(model_ref, {:pcm_f32, pcm}, vad_model_path: vad)
+  end
+
   test "progress_pid receives whisper_progress messages", %{model_path: model, pcm: pcm} do
     {:ok, model_ref} = WhisperCpp.load_model(model)
     parent = self()
@@ -166,7 +226,35 @@ defmodule WhisperCpp.IntegrationTest do
     assert WhisperCpp.AbortHandle.aborted?(handle)
   end
 
+  test "the inference stops when the caller is killed", %{model_path: model, pcm: pcm} do
+    {:ok, model_ref} = WhisperCpp.load_model(model)
+    audio = {:pcm_f32, :binary.copy(pcm, 10)}
+    opts = [language: "en", n_threads: 4]
+    parent = self()
+
+    caller = spawn(fn -> WhisperCpp.transcribe(model_ref, audio, [progress_pid: parent] ++ opts) end)
+    assert_receive {:whisper_progress, 0}, :timer.minutes(1)
+    Process.exit(caller, :kill)
+
+    # The same work again, started later: by the time it is done, an
+    # inference that ran on has reported 100.
+    assert {:ok, %WhisperCpp.Transcription{}} = WhisperCpp.transcribe(model_ref, audio, opts)
+    refute_received {:whisper_progress, 100}
+  end
+
   if match?({:unix, :linux}, :os.type()) do
+    @tag :tmp_dir
+    test "a failed load frees the model", %{model_path: model, tmp_dir: tmp_dir} do
+      path = truncated_copy!(model, File.stat!(model).size - 1000, tmp_dir)
+      {:error, _} = WhisperCpp.load_model(path)
+      baseline = rss_mb()
+
+      for _ <- 1..5, do: {:error, _} = WhisperCpp.load_model(path)
+
+      growth = rss_mb() - baseline
+      assert growth < 100, "5 failed loads of a 75 MB model kept #{growth} MB"
+    end
+
     test "progress sender threads exit after each call", %{model_path: model, pcm: pcm} do
       {:ok, model_ref} = WhisperCpp.load_model(model)
       parent = self()
@@ -455,6 +543,19 @@ defmodule WhisperCpp.IntegrationTest do
     after
       0 -> Enum.reverse(acc)
     end
+  end
+
+  defp silence(seconds), do: <<0::size(16_000 * seconds * 4)-unit(8)>>
+
+  defp truncated_copy!(path, size, dir) do
+    copy = Path.join(dir, Path.basename(path))
+    File.write!(copy, binary_part(File.read!(path), 0, size))
+    copy
+  end
+
+  defp rss_mb do
+    [_, kb] = Regex.run(~r/^VmRSS:\s*(\d+)/m, File.read!("/proc/self/status"))
+    div(String.to_integer(kb), 1024)
   end
 
   defp os_thread_count do
