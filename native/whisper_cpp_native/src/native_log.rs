@@ -77,8 +77,9 @@ fn threshold_for(value: &str) -> Option<u32> {
     }
 }
 
-/// Install the filter for both whisper.cpp and GGML logs. Called once
-/// from the NIF `load` hook, before any model can be loaded.
+/// Install the filter for the logs of whisper.cpp, which hands it on to
+/// GGML. Called once from the NIF `load` hook, before any model can be
+/// loaded.
 pub(crate) fn install() {
     let threshold = match std::env::var("WHISPER_CPP_NATIVE_LOG") {
         Ok(value) => threshold_for(&value).unwrap_or_else(|| {
@@ -94,7 +95,6 @@ pub(crate) fn install() {
 
     unsafe {
         whisper_rs_sys::whisper_log_set(Some(filter), std::ptr::null_mut());
-        whisper_rs_sys::ggml_log_set(Some(filter), std::ptr::null_mut());
     }
 }
 

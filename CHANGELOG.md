@@ -6,6 +6,40 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Changed
+- `load_model/2` with an explicit GPU `:device` returns `:load_error` when
+  the machine has no GPU for that backend. Before, the model ran on the CPU
+  and still said `device: :cuda`. `:auto` keeps the fallback, and the model
+  then reports `device: :cpu`.
+- `:print_progress` is deprecated. It never did anything, because whisper.cpp
+  prints no progress. Use `:progress_pid`.
+- The vendor branch holds the sources of whisper.cpp 1.9.6 with our fixes on
+  top, not a submodule.
+
+### Fixed
+- A model that does not fit in GPU memory or RAM returns `:load_error`.
+  Before, ggml aborted and took the BEAM down.
+- A decode that runs out of memory returns `:inference_error`. Before,
+  whisper.cpp freed its state twice, which crashed the BEAM
+  (ggml-org/whisper.cpp#4218).
+- A failed `load_model/2` frees the memory of the model. Before, each try
+  with a truncated file kept up to the size of the model.
+- `load_model/2` and `:vad_model_path` reject a file that ends inside its
+  last tensor. Before, the model loaded and returned nonsense.
+- The inference stops when the calling process dies. Before, it ran to the
+  end and kept a dirty scheduler and the GPU busy.
+- `no_speech_prob` is right with a `:language`, and with an
+  `:initial_prompt` on an English-only model. Before, it was close to 0 there
+  for any audio, so `:no_speech_thold` never dropped a window. Text that
+  whisper.cpp makes up on silence or noise can now disappear.
+- `:word_timestamps` are adjusted against the audio of their own segment.
+  Before, whisper.cpp compared each segment with the start of the recording,
+  so words after the first segment could start or end at the wrong time or
+  have no length.
+- `transcribe/3` with `:offset_ms` or `:duration_ms` decodes only the
+  window. Before, it converted the whole buffer first, and a NaN outside the
+  window failed the call.
+
 ## [0.5.2] - 2026-12-23
 
 ### Changed
