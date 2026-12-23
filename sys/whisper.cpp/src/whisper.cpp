@@ -7846,7 +7846,8 @@ int whisper_full_with_state(
 
             if (!tokens_cur.empty() && ctx->model.n_loaded > 0 && !is_no_speech) {
                 int  i0 = 0;
-                auto t0 = seek + 2*(tokens_cur.front().tid - whisper_token_beg(ctx));
+                // no_timestamps leaves tid at 0, and the segment starts with the window
+                auto t0 = seek + 2*std::max(0, tokens_cur.front().tid - whisper_token_beg(ctx));
 
                 std::string text;
                 bool speaker_turn_next = false;
