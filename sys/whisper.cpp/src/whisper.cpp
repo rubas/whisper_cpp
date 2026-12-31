@@ -1591,6 +1591,13 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
         read_safe(loader, filters.n_mel);
         read_safe(loader, filters.n_fft);
 
+        // the spectrogram has filters.n_mel rows, and the encoder copies them into a tensor with hparams.n_mels
+        if (filters.n_mel != wctx.model.hparams.n_mels || filters.n_fft != 1 + WHISPER_N_FFT/2) {
+            WHISPER_LOG_ERROR("%s: invalid model (mel filters are %d x %d, expected %d x %d)\n",
+                    __func__, filters.n_mel, filters.n_fft, wctx.model.hparams.n_mels, 1 + WHISPER_N_FFT/2);
+            return false;
+        }
+
         filters.data.resize(filters.n_mel * filters.n_fft);
         loader->read(loader->context, filters.data.data(), filters.data.size() * sizeof(float));
         BYTESWAP_FILTERS(filters);
