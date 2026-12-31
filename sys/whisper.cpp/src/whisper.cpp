@@ -417,6 +417,8 @@ struct whisper_vocab {
     std::map<token, id> token_to_id;
     std::map<id, token> id_to_token;
 
+    size_t max_token_len = 0; // of the keys of token_to_id
+
     // reference: https://github.com/openai/whisper/blob/248b6cb124225dd263bb9bd32d060b6517e067f8/whisper/tokenizer.py#L334-L349
     id token_eot        = 50256;
     id token_sot        = 50257;
@@ -1693,6 +1695,10 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
                 vocab.token_to_id[word] = i;
                 vocab.id_to_token[i] = word;
             }
+        }
+
+        for (const auto & it : vocab.token_to_id) {
+            vocab.max_token_len = std::max(vocab.max_token_len, it.first.size());
         }
 
         WHISPER_LOG_INFO("%s: n_langs       = %d\n", __func__, vocab.num_languages());
@@ -3354,22 +3360,52 @@ static bool log_mel_spectrogram(
 // Regex (C++):
 // R"('s|'t|'re|'ve|'m|'ll|'d| ?[[:alpha:]]+| ?[[:digit:]]+| ?[^\s[:alpha:][:digit:]]+|\s+(?!\S)|\s+)"
 //
+// The loop below finds the same words. std::regex calls itself for each byte of a word, and a word of
+// 1 KB overflows a small thread stack.
+//
 static std::vector<whisper_vocab::id> tokenize(const whisper_vocab & vocab, const std::string & text) {
     std::vector<std::string> words;
 
     // first split the text into words
     {
-        std::string str = text;
-        std::string pat = R"('s|'t|'re|'ve|'m|'ll|'d| ?[[:alpha:]]+| ?[[:digit:]]+| ?[^\s[:alpha:][:digit:]]+|\s+(?!\S)|\s+)";
-
-        std::regex re(pat);
-        std::smatch m;
-
-        while (std::regex_search(str, m, re)) {
-            for (auto x : m) {
-                words.push_back(x);
+        enum { SPACE, LETTER, DIGIT, OTHER };
+        const auto type = [&](size_t k) {
+            const char c = text[k];
+            if (c == ' ' || (c >= '\t' && c <= '\r')) {
+                return SPACE;
             }
-            str = m.suffix();
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+                return LETTER;
+            }
+            return c >= '0' && c <= '9' ? DIGIT : OTHER;
+        };
+
+        const size_t n = text.size();
+        for (size_t i = 0; i < n; ) {
+            size_t j = i;
+            for (const char * suffix : { "'s", "'t", "'re", "'ve", "'m", "'ll", "'d" }) {
+                const size_t len = strlen(suffix);
+                if (text.compare(i, len, suffix) == 0) {
+                    j = i + len;
+                    break;
+                }
+            }
+            if (j == i) {
+                // one space may lead a word
+                if (text[i] == ' ' && i + 1 < n && type(i + 1) != SPACE) {
+                    ++j;
+                }
+                const auto t = type(j);
+                while (j < n && type(j) == t) {
+                    ++j;
+                }
+                // the last of several spaces leads the next word
+                if (t == SPACE && j < n && j - i > 1) {
+                    --j;
+                }
+            }
+            words.push_back(text.substr(i, j - i));
+            i = j;
         }
     }
 
@@ -3381,7 +3417,7 @@ static std::vector<whisper_vocab::id> tokenize(const whisper_vocab & vocab, cons
         int i = 0;
         int n = word.size();
         while (i < n) {
-            int j = n;
+            int j = std::min<size_t>(n, i + vocab.max_token_len);
             bool found = false;
             while (j > i) {
                 auto sub = word.substr(i, j-i);
