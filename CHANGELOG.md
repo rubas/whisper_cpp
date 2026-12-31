@@ -4,6 +4,16 @@ All notable changes to `whisper_cpp` will be documented in this file. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- A long word in `:initial_prompt` no longer crashes the BEAM or keeps a
+  scheduler busy for minutes. A text without spaces, such as Chinese or
+  Japanese, counts as one word, so an ordinary prompt could do that. A
+  prompt keeps its tokens.
+- `load_model/2` rejects a model file whose mel filters do not fit its
+  encoder. Before, the first transcription wrote past the end of a buffer.
+
 ## [0.6.1] - 2026-12-23
 
 ### Fixed
