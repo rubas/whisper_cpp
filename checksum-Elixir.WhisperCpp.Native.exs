@@ -1,8 +1,8 @@
 %{
-  "libwhisper_cpp_native-v0.6.1-nif-2.17-aarch64-apple-darwin.so.tar.gz" => "sha256:6e845eca0d14ccd7fa8921bb95f436da940ca8417b3ba461dbd33d7a519b926a",
-  "libwhisper_cpp_native-v0.6.1-nif-2.17-aarch64-unknown-linux-gnu--cuda.so.tar.gz" => "sha256:3336777496bdae014bda52a19c762e2bc12680528277eff4867bf292b6f088a8",
-  "libwhisper_cpp_native-v0.6.1-nif-2.17-aarch64-unknown-linux-gnu.so.tar.gz" => "sha256:f66937f1c506d12600ea792840a767c285b85b07e52afaf684dffb522086f395",
-  "libwhisper_cpp_native-v0.6.1-nif-2.17-x86_64-unknown-linux-gnu--cuda.so.tar.gz" => "sha256:aae800c06f854636d7129f203f17be42c97eb336f8f2d036cf2736b69ceb1731",
-  "libwhisper_cpp_native-v0.6.1-nif-2.17-x86_64-unknown-linux-gnu--hipblas.so.tar.gz" => "sha256:8e8f9a488d015448f34627b60e9a467465edabf82fdde0af3f52d9c6b0ad6ccd",
-  "libwhisper_cpp_native-v0.6.1-nif-2.17-x86_64-unknown-linux-gnu.so.tar.gz" => "sha256:6bfbfb33427378c1828e191834ace7c4ca33ca43e698a86795d1e9b2984f6eac",
+  "libwhisper_cpp_native-v0.6.2-nif-2.17-aarch64-apple-darwin.so.tar.gz" => "sha256:e4162d514c36f9f4297e2cdcec5b0c88c9d7c5c3ba185d83fa051b1d59b32a4d",
+  "libwhisper_cpp_native-v0.6.2-nif-2.17-aarch64-unknown-linux-gnu--cuda.so.tar.gz" => "sha256:358df9c74e7415850bdcbd9ef89f943bec7ce7415b85c4ba248730455a11d74d",
+  "libwhisper_cpp_native-v0.6.2-nif-2.17-aarch64-unknown-linux-gnu.so.tar.gz" => "sha256:07050e8d53fd48316dab9977f55ff037d6d32660fbfc059ff7941d0ecdb2de84",
+  "libwhisper_cpp_native-v0.6.2-nif-2.17-x86_64-unknown-linux-gnu--cuda.so.tar.gz" => "sha256:b9ee86afdd791e692a3231169f21b900a19c867e8bb10652a2be6b9afb088b2e",
+  "libwhisper_cpp_native-v0.6.2-nif-2.17-x86_64-unknown-linux-gnu--hipblas.so.tar.gz" => "sha256:fc2360840f573ff571e904adca8c562c5fd07fe71e3cdac0205e23de8d1a4fea",
+  "libwhisper_cpp_native-v0.6.2-nif-2.17-x86_64-unknown-linux-gnu.so.tar.gz" => "sha256:e4f8a51530e17ff787b9323f367fd80fea2e634f778edc1188525c7fb1f47ac9",
 }
