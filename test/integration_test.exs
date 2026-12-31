@@ -163,6 +163,35 @@ defmodule WhisperCpp.IntegrationTest do
              WhisperCpp.transcribe(model_ref, {:pcm_f32, pcm}, vad_model_path: vad)
   end
 
+  @tag :tmp_dir
+  test "a model whose mel filters do not fit its encoder fails the load", %{model_path: model, tmp_dir: tmp_dir} do
+    # The file starts with 12 numbers of 4 bytes, and the size of the mel
+    # filters follows. tiny.en has 80 rows with 201 numbers of 4 bytes.
+    row = 201 * 4
+
+    <<head::binary-size(48), 80::little-32, 201::little-32, filters::binary-size(^row * 80), rest::binary>> =
+      File.read!(model)
+
+    for {rows, columns} <- [{81, 201}, {79, 201}, {80, 202}] do
+      size = rows * columns * 4
+      filters = binary_part(filters <> filters, 0, size)
+      path = Path.join(tmp_dir, "mel.bin")
+      File.write!(path, [head, <<rows::little-32, columns::little-32>>, filters, rest])
+
+      assert {:error, %WhisperCpp.Error{reason: :load_error}} = WhisperCpp.load_model(path)
+    end
+  end
+
+  test "a prompt with a long word returns a transcription", %{model_path: model, pcm: pcm} do
+    {:ok, model_ref} = WhisperCpp.load_model(model)
+
+    # Chinese and Japanese have no spaces, so a whole prompt is one word.
+    for prompt <- [String.duplicate("a", 100_000), String.duplicate("会议记录，", 200)] do
+      assert {:ok, %WhisperCpp.Transcription{}} =
+               WhisperCpp.transcribe(model_ref, {:pcm_f32, pcm}, language: "en", initial_prompt: prompt, n_threads: 4)
+    end
+  end
+
   test "progress_pid receives whisper_progress messages", %{model_path: model, pcm: pcm} do
     {:ok, model_ref} = WhisperCpp.load_model(model)
     parent = self()
